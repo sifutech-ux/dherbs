@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link } from "react-router-dom"
+import { rumahCall } from "./remote"
 import { useCart } from "./cart"
 import {
   RECEIPT_AGEN,
@@ -19,6 +20,8 @@ export function Shop({ agentView }: { agentView: boolean }) {
   const agent =
     agentView && session ? db.agents.find((item) => item.id === session.id) : undefined
   const [notice, setNotice] = useState("")
+  const [retail, setRetail] = useState<{ id: string; price: string; customer: string; requestId: string } | null>(null)
+  const [saving, setSaving] = useState(false)
   const [qty, setQty] = useState<Record<string, number>>({})
 
   useEffect(() => {
@@ -158,7 +161,8 @@ export function Shop({ agentView }: { agentView: boolean }) {
                           className="text-button"
                           onClick={() => {
                             if (!session.demo) {
-                              setNotice("Rekod jualan menggunakan stok yang sudah disahkan rumah.")
+                              setNotice("")
+                              setRetail({ id: product.id, price: String(product.sell), customer: "", requestId: crypto.randomUUID() })
                               return
                             }
                             const result = recordRetail(session.demo, agent.id, product.id)
@@ -175,8 +179,8 @@ export function Shop({ agentView }: { agentView: boolean }) {
                       ) : null}
                     </div>
                   ) : (
-                    <Link className="text-link" to="/masuk">
-                      Masuk untuk beli
+                    <Link className="text-link" to={session ? "/kedai" : "/masuk"}>
+                      {session ? "Buka kedai" : "Masuk untuk beli"}
                     </Link>
                   )}
                 </div>
@@ -184,7 +188,22 @@ export function Shop({ agentView }: { agentView: boolean }) {
             )
           })}
         </ol>
-        {notice ? <p className="shop-note">{notice}</p> : null}
+        {retail && session && <form className="retail-form" onSubmit={async event => {
+          event.preventDefault()
+          if (saving) return
+          setSaving(true)
+          const result = await rumahCall("jualan-runcit", { productId: retail.id, price: Number(retail.price), customerRef: retail.customer, requestId: retail.requestId }, session.token)
+          setSaving(false)
+          if (!result.ok) { setNotice(result.error); return }
+          setRetail(null); setNotice("Jualan satu unit direkod."); refresh()
+        }}>
+          <h2>Rekod jualan satu unit</h2>
+          <label>Harga sebenar diterima (RM)<input required type="number" min="0.01" max="1000000" step="0.01" value={retail.price} onChange={e => setRetail({ ...retail, price: e.target.value })} /></label>
+          <label>Rujukan pelanggan (pilihan)<input maxLength={40} value={retail.customer} onChange={e => setRetail({ ...retail, customer: e.target.value })} /></label>
+          <button disabled={saving} className="solid-link">Simpan jualan</button>
+          <button disabled={saving} type="button" onClick={() => setRetail(null)}>Batal</button>
+        </form>}
+        {notice ? <p className="shop-note" role="status">{notice}</p> : null}
         {agent && cart.count > 0 ? (
           <p className="quiet">
             <Link to="/troli">Troli · {cart.count}</Link>

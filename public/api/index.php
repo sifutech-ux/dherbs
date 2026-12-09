@@ -314,6 +314,73 @@ if ($action === "state") {
     ok(["db" => visible_db($db, $me), "products" => visible_products($db, $me["rank"] === "rumah")]);
 }
 
+if ($action === "sasaran") {
+    $month = $body["month"] ?? null;
+    $amount = $body["amount"] ?? null;
+    if (!is_string($month) || !preg_match("/^20[0-9]{2}-(0[1-9]|1[0-2])$/D", $month)
+        || !is_numeric($amount) || !is_finite((float)$amount) || $amount < 0 || $amount > 100000000) {
+        fail("Sasaran atau bulan tidak sah.");
+    }
+    foreach ($db["agents"] as &$agent) {
+        if ($agent["id"] === $me["id"]) {
+            $agent["targets"][$month] = round2((float)$amount);
+            break;
+        }
+    }
+    unset($agent);
+    save_db($db);
+    ok([]);
+}
+
+if ($action === "jualan-runcit") {
+    if ($me["rank"] !== "ejen") fail("Hanya ejen boleh merekod jualan stok.", 403);
+    $id = $body["productId"] ?? null;
+    $requestId = $body["requestId"] ?? null;
+    $selling = $body["price"] ?? null;
+    $customer = $body["customerRef"] ?? "";
+    if (!is_string($id) || !is_string($requestId) || !preg_match("/^[a-zA-Z0-9-]{16,64}$/D", $requestId)
+        || !is_numeric($selling) || !is_finite((float)$selling) || $selling <= 0 || $selling > 1000000
+        || !is_string($customer) || strlen($customer) > 90) fail("Butiran jualan tidak sah.");
+    $selling = round2((float)$selling);
+    $customer = trim($customer);
+    $sold = 0;
+    foreach ($db["sales"] as $sale) {
+        if ($sale["agentId"] !== $me["id"]) continue;
+        if (($sale["requestId"] ?? null) === $requestId) {
+            if ($sale["productId"] !== $id || (float)$sale["revenue"] !== $selling || $sale["customerRef"] !== $customer) {
+                fail("Jualan ini sudah direkod dengan butiran lain.", 409);
+            }
+            ok([]);
+        }
+        if ($sale["productId"] === $id && $sale["kind"] === "runcit") $sold += $sale["qty"];
+    }
+    $lots = [];
+    $reserved = 0;
+    foreach ($db["orders"] as $order) {
+        if ($order["productId"] !== $id) continue;
+        if ($order["buyerId"] === $me["id"] && $order["status"] !== "menunggu-bayaran") $lots[] = $order;
+        if (($order["supplierId"] ?? null) === $me["id"]) {
+            if ($order["status"] === "menunggu-bayaran") $reserved += $order["qty"];
+            else $sold += $order["qty"];
+        }
+    }
+    if (array_sum(array_column($lots, "qty")) <= $sold + $reserved) fail("Tiada stok tersedia untuk dijual.", 409);
+    usort($lots, static fn($first, $second) => strcmp($first["at"], $second["at"]));
+    foreach ($lots as $lot) {
+        if ($sold >= $lot["qty"]) {
+            $sold -= $lot["qty"];
+            continue;
+        }
+        $db["sales"][] = ["id" => uid(), "agentId" => $me["id"], "productId" => $id,
+            "requestId" => $requestId, "qty" => 1, "revenue" => $selling,
+            "customerRef" => $customer, "amount" => round2($selling - $lot["price"]),
+            "note" => "Jualan runcit", "kind" => "runcit", "at" => gmdate("c")];
+        save_db($db);
+        ok([]);
+    }
+    fail("Kos stok tidak dijumpai.", 409);
+}
+
 if ($action === "beli" || $action === "dropship") {
     $dropship = $action === "dropship";
     if ($me["rank"] !== ($dropship ? "dropship" : "ejen")) fail("Troli ini tidak tersedia untuk akaun anda.", 403);
@@ -407,6 +474,7 @@ if ($action === "sahkan") {
     $found = false;
     foreach ($db["orders"] as &$order) {
         if ($order["receiptId"] === $receiptId && $order["status"] === "menunggu-bayaran" && $order["source"] === "rumah") {
+            $order["confirmedAt"] = gmdate("c");
             $order["status"] = "disahkan";
             $found = true;
         }
@@ -429,6 +497,7 @@ if ($action === "sahkan-dropship" || $action === "hantar") {
         if (($order["receiptId"] ?? $order["id"]) !== $id) continue;
         if ($order["status"] === $to || ($confirm && $order["status"] === "dihantar")) continue;
         if ($order["status"] !== $from) fail("Sahkan bayaran sebelum menandakan penghantaran.", 409);
+        if ($confirm) $order["confirmedAt"] = gmdate("c");
         $order["status"] = $to;
         $updated = true;
     }

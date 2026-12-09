@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 import { CartProvider } from "./dherbs/cart"
+import { Landing, PartnerInfo } from "./dherbs/Landing"
+import { Dashboard, MemberOrders } from "./dherbs/Dashboard"
 import { Enter } from "./dherbs/Enter"
 import { Frame } from "./dherbs/Frame"
 import { Dompet, Gate, Kedai, Pesanan, Stok } from "./dherbs/Rooms"
@@ -23,7 +25,12 @@ export default function App() {
           <CartProvider>
           <Routes>
             <Route element={<Frame />}>
-              <Route index element={<Shop agentView={false} />} />
+              <Route index element={<Landing />} />
+              <Route path="koleksi" element={<Shop agentView={false} />} />
+              <Route path="rakan-niaga" element={<PartnerInfo />} />
+              <Route path="akademi" element={<PartnerInfo academy />} />
+              <Route path="ringkasan" element={<Gate><Dashboard /></Gate>} />
+              <Route path="pesanan-saya" element={<Gate><MemberOrders /></Gate>} />
               <Route path="masuk" element={<Enter />} />
               <Route path="kedai" element={<Gate><Kedai /></Gate>} />
               <Route path="troli" element={<Gate><Troli /></Gate>} />

@@ -1,14 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { SIGNUP_RANKS, rankLabel, type SignupRank } from "./catalog"
 import { rumahCall } from "./remote"
 import { useHouse } from "./session"
 import { openContoh } from "./store"
 
 export function Enter() {
+  const [params] = useSearchParams()
   const navigate = useNavigate()
   const { enter } = useHouse()
-  const [mode, setMode] = useState<"masuk" | "daftar">("daftar")
+  const [mode, setMode] = useState<"masuk" | "daftar">(params.get("mod") === "daftar" ? "daftar" : "masuk")
   const [name, setName] = useState("")
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
@@ -44,7 +45,7 @@ export function Enter() {
         return
       }
       enter({ id: result.agent.id, demo: false, token: result.token })
-      navigate(result.agent.rank === "rumah" ? "/pesanan" : "/kedai")
+      navigate(result.agent.rank === "rumah" ? "/pesanan" : "/ringkasan")
     } finally {
       setBusy(false)
     }
@@ -60,7 +61,7 @@ export function Enter() {
       <div className="letter-grid wrap">
         <header className="page-head">
           <p className="section-label">{mode === "daftar" ? "Daftar" : "Masuk"}</p>
-          <h1>{mode === "daftar" ? "Masuk ke rumah." : "Selamat kembali."}</h1>
+          <h1>{mode === "daftar" ? "Daftar rakan niaga." : "Selamat kembali."}</h1>
           <p className="lede">
             Akaun ini percuma. Harga bergantung pada saiz satu resit. Inventori hanya untung
             pada set yang benar-benar berpindah.
@@ -165,11 +166,11 @@ export function Enter() {
             className="text-button contoh-link"
             onClick={() => {
               openContoh()
-              enter({ id: "farah", demo: true })
-              navigate("/stok")
+              enter({ id: "contoh-portal", demo: true })
+              navigate("/ringkasan")
             }}
           >
-            Lihat contoh stok dan dompet
+            Lihat contoh dashboard
           </button>
         </form>
       </div>
