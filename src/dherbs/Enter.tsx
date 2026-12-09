@@ -1,14 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { SIGNUP_RANKS, rankLabel, type SignupRank } from "./catalog"
 import { rumahCall } from "./remote"
 import { useHouse } from "./session"
-import { openContoh, registerAgent, signIn } from "./store"
+import { openContoh } from "./store"
 
 export function Enter() {
+  const [params] = useSearchParams()
   const navigate = useNavigate()
   const { enter } = useHouse()
-  const [mode, setMode] = useState<"masuk" | "daftar">("daftar")
+  const [mode, setMode] = useState<"masuk" | "daftar">(params.get("mod") === "daftar" ? "daftar" : "masuk")
   const [name, setName] = useState("")
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
@@ -17,59 +18,42 @@ export function Enter() {
   const [rank, setRank] = useState<SignupRank>("ejen")
   const [stokisCode, setStokisCode] = useState("")
   const [error, setError] = useState("")
-  const [rumahOpen, setRumahOpen] = useState(true)
+  const [setupAvailable, setSetupAvailable] = useState(false)
+  const [setupKey, setSetupKey] = useState("")
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     rumahCall("status")
       .then((result) => {
-        if (result.ok) setRumahOpen(Boolean(result.rumah))
+        if (result.ok) setSetupAvailable(Boolean(result.setupAvailable))
       })
-      .catch(() => setRumahOpen(true))
   }, [])
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    const door = rank === "ejen" || rank === "dropship" ? "/kedai" : "/pesanan"
+  async function openAccount(action: "daftar" | "masuk" | "buka") {
+    if (busy) return
+    setBusy(true)
+    setError("")
     try {
-      const result =
-        mode === "daftar"
-          ? await rumahCall("daftar", { name, username, email, phone, password: pin, rank, code: stokisCode })
-          : await rumahCall("masuk", { username: phone || username, password: pin })
+      const result = await rumahCall(
+        action,
+        action === "masuk"
+          ? { username: phone, password: pin }
+          : { name, username, email, phone, password: pin, rank, code: stokisCode, setupKey },
+      )
       if (!result.ok || !result.token || !result.agent) {
         setError(result.ok ? "Akaun tidak dibuka." : result.error)
         return
       }
       enter({ id: result.agent.id, demo: false, token: result.token })
-      navigate(result.agent.rank === "rumah" ? "/pesanan" : door)
-      return
-    } catch {
-      if (mode === "daftar") {
-        const result = registerAgent(false, { name, phone, pin, rank, stokisCode, username, email })
-        if (!result.ok) {
-          setError(result.error)
-          return
-        }
-        enter({ id: result.agent.id, demo: false })
-      } else {
-        const result = signIn(false, phone || username, pin)
-        if (!result.ok) {
-          setError(result.error)
-          return
-        }
-        enter({ id: result.agent.id, demo: false })
-      }
-      navigate(door)
+      navigate(result.agent.rank === "rumah" ? "/pesanan" : "/ringkasan")
+    } finally {
+      setBusy(false)
     }
   }
 
-  async function openHouse() {
-    const result = await rumahCall("buka", { name, username, email, phone, password: pin })
-    if (!result.ok || !result.token || !result.agent) {
-      setError(result.ok ? "Meja rumah tidak dibuka." : result.error)
-      return
-    }
-    enter({ id: result.agent.id, demo: false, token: result.token })
-    navigate("/pesanan")
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    void openAccount(mode)
   }
 
   return (
@@ -77,7 +61,7 @@ export function Enter() {
       <div className="letter-grid wrap">
         <header className="page-head">
           <p className="section-label">{mode === "daftar" ? "Daftar" : "Masuk"}</p>
-          <h1>{mode === "daftar" ? "Masuk ke rumah." : "Selamat kembali."}</h1>
+          <h1>{mode === "daftar" ? "Daftar rakan niaga." : "Selamat kembali."}</h1>
           <p className="lede">
             Akaun ini percuma. Harga bergantung pada saiz satu resit. Inventori hanya untung
             pada set yang benar-benar berpindah.
@@ -153,24 +137,40 @@ export function Enter() {
             </label>
           ) : null}
           {error ? <p className="field-error">{error}</p> : null}
-          <button className="send" type="submit">
+          <button className="send" type="submit" disabled={busy}>
             {mode === "daftar" ? "Daftar" : "Masuk"}
           </button>
-          {mode === "daftar" && !rumahOpen ? (
-            <button className="text-button" type="button" onClick={openHouse}>
-              Buka meja rumah
-            </button>
+          {mode === "daftar" && setupAvailable ? (
+            <>
+              <label className="field">
+                <span>Kod penyediaan meja rumah</span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={setupKey}
+                  onChange={(event) => setSetupKey(event.target.value)}
+                />
+              </label>
+              <button
+                className="text-button"
+                type="button"
+                disabled={busy || !setupKey}
+                onClick={() => void openAccount("buka")}
+              >
+                Buka meja rumah
+              </button>
+            </>
           ) : null}
           <button
             type="button"
             className="text-button contoh-link"
             onClick={() => {
               openContoh()
-              enter({ id: "farah", demo: true })
-              navigate("/stok")
+              enter({ id: "contoh-portal", demo: true })
+              navigate("/ringkasan")
             }}
           >
-            Lihat contoh stok dan dompet
+            Lihat contoh dashboard
           </button>
         </form>
       </div>

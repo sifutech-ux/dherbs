@@ -19,6 +19,7 @@ export type Agent = {
   rank: Rank
   /** Jika diisi, ejen boleh beli inventori orang ini. Belian syarikat tidak membayarnya. */
   supplierId: string | null
+  targets?: Record<string, number>
   createdAt: string
 }
 
@@ -27,6 +28,7 @@ export type PayStatus = "menunggu-bayaran" | "disahkan" | "dihantar"
 export type Order = {
   id: string
   receiptId: string
+  confirmedAt?: string
   buyerId: string
   productId: string
   /** Harga seunit yang pembeli bayar. */
@@ -48,11 +50,15 @@ export type Sale = {
   qty: number
   note: string
   at: string
+  revenue?: number
+  customerRef?: string
   kind: "runcit" | "borong"
 }
 
 export type DropshipOrder = {
+  confirmedAt?: string
   id: string
+  receiptId?: string
   agentId: string
   productId: string
   customer: string
@@ -61,7 +67,7 @@ export type DropshipOrder = {
   qty: number
   housePrice: number
   margin: number
-  status: "menunggu-bayaran" | "dihantar"
+  status: PayStatus
   at: string
 }
 
@@ -105,7 +111,7 @@ function read(key: string): DB {
       sales: parsed.sales ?? [],
       dropships: (parsed.dropships ?? []).map((order) => ({
         ...order,
-        status: order.status === "dihantar" ? "dihantar" : order.status === "menunggu-bayaran" ? "menunggu-bayaran" : "dihantar",
+        status: order.status ?? "dihantar",
       })),
     }
   } catch {
@@ -419,6 +425,7 @@ export function recordRetail(demo: boolean, agentId: string, productId: string) 
     qty: 1,
     note: `Runcit · ${product.name}`,
     at: new Date().toISOString(),
+    revenue: product.sell,
     kind: "runcit",
   })
   commit(demo, db)
@@ -511,6 +518,8 @@ export function confirmInventory(demo: boolean, actorId: string, orderId: string
     qty: order.qty,
     note: `Inventori kepada ${buyer.name} · ${product.name}`,
     at: new Date().toISOString(),
+    revenue: order.price * order.qty,
+    customerRef: buyer.id,
     kind: "borong",
   })
   commit(demo, db)
@@ -527,6 +536,15 @@ export function markShipped(demo: boolean, actorId: string, orderId: string) {
   if (!order) return { ok: false as const, error: "Pesanan tidak dijumpai." }
   order.status = "dihantar"
   commit(demo, db)
+  return { ok: true as const }
+}
+
+export function saveDemoTarget(id: string, month: string, amount: number) {
+  const db = loadDB(true)
+  const member = db.agents.find(item => item.id === id)
+  if (!member || !Number.isFinite(amount) || amount < 0) return { ok: false as const, error: "Sasaran tidak sah." }
+  member.targets = { ...member.targets, [month]: amount }
+  commit(true, db)
   return { ok: true as const }
 }
 
@@ -605,5 +623,18 @@ export function openContoh() {
       address: "Contoh alamat penghantaran",
     },
   )
-  setSession({ id: "farah", demo: true })
+  const sample = loadDB(true)
+  sample.agents.push({ ...sample.agents[2], id: "contoh-portal", name: "Alya", username: "alya", code: "CONTOH", targets: { "2026-11": 2000 } })
+  const days = [2, 3, 8, 10, 11, 15, 16, 18, 22, 23, 24, 26, 27, 28]
+  days.forEach((day, i) => {
+    sample.dropships.push({
+      id: "CONTOH-" + (i + 1), agentId: "contoh-portal", productId: "kecil",
+      qty: 1, customer: "Pelanggan contoh " + (i % 10 + 1), phone: "010000000" + i % 10,
+      address: "Alamat contoh", housePrice: 80, margin: 20,
+      at: new Date(Date.UTC(2026, 10, day, 4)).toISOString(),
+      status: i < 9 ? "dihantar" : i < 12 ? "disahkan" : "menunggu-bayaran",
+    })
+  })
+  commit(true, sample)
+  setSession({ id: "contoh-portal", demo: true })
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Navigate } from "react-router-dom"
 import { rankLabel, rm, tierLabel } from "./catalog"
 import { rumahCall } from "./remote"
@@ -19,6 +19,8 @@ export function Kedai() {
 export function Pesanan() {
   const { session, db, products, refresh } = useHouse()
   const agent = db.agents.find((item) => item.id === session?.id)
+  const [notice, setNotice] = useState("")
+  const [busy, setBusy] = useState(false)
   if (!session || !agent) return null
   if (agent.rank !== "rumah") {
     return <p className="quiet wrap page">Meja ini untuk rumah.</p>
@@ -30,7 +32,30 @@ export function Pesanan() {
     list.push(order)
     receipts.set(order.receiptId, list)
   }
-  const waitingShips = db.dropships.filter((order) => order.status === "menunggu-bayaran")
+  const waitingShips = new Map<string, typeof db.dropships>()
+  for (const order of db.dropships) {
+    if (order.status === "dihantar") continue
+    const reference = order.receiptId ?? order.id
+    const lines = waitingShips.get(reference) ?? []
+    lines.push(order)
+    waitingShips.set(reference, lines)
+  }
+
+  async function updateOrder(action: string, body: Record<string, string>) {
+    if (!session?.token || busy) return
+    setBusy(true)
+    setNotice("")
+    try {
+      const result = await rumahCall(action, body, session.token)
+      if (!result.ok) {
+        setNotice(result.error)
+        return
+      }
+      refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <article className="page wallet">
@@ -72,9 +97,13 @@ export function Pesanan() {
                   <button
                     type="button"
                     className="text-button"
-                    onClick={async () => {
-                      if (session.demo) confirmReceipt(true, agent.id, receiptId)
-                      else if (session.token) await rumahCall("sahkan", { receiptId }, session.token)
+                    disabled={busy}
+                    onClick={() => {
+                      if (!session.demo) {
+                        void updateOrder("sahkan", { receiptId })
+                        return
+                      }
+                      confirmReceipt(true, agent.id, receiptId)
                       refresh()
                     }}
                   >
@@ -86,34 +115,46 @@ export function Pesanan() {
           </ul>
         )}
         <h2>Dropship</h2>
-        {waitingShips.length === 0 ? (
+        {waitingShips.size === 0 ? (
           <p className="quiet">Tiada penghantaran yang menunggu.</p>
         ) : (
           <ul className="tx">
-            {waitingShips.map((order) => (
-              <li key={order.id}>
-                <span className="tx-mark">H</span>
-                <p>
-                  <strong>{order.customer}</strong>
-                  <small>
-                    {order.address} · Rumah terima {rm(order.housePrice)}
-                  </small>
-                </p>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={async () => {
-                    if (session.demo) markShipped(true, agent.id, order.id)
-                    else if (session.token) await rumahCall("hantar", { orderId: order.id }, session.token)
-                    refresh()
-                  }}
-                >
-                  Sudah dihantar
-                </button>
-              </li>
-            ))}
+            {[...waitingShips.entries()].map(([orderId, lines]) => {
+              const first = lines[0]
+              const awaitingPayment = first.status === "menunggu-bayaran"
+              const total = lines.reduce((sum, line) => sum + line.housePrice, 0)
+              return (
+                <li key={orderId}>
+                  <span className="tx-mark">H</span>
+                  <p>
+                    <strong>{first.customer}</strong>
+                    <small>{first.phone} · {first.address}</small>
+                    <small>
+                      {lines.map((line) => `${line.qty} × ${products.find((item) => item.id === line.productId)?.name ?? line.productId}`).join(", ")}
+                      {" · "}Rumah terima {rm(total)}
+                    </small>
+                  </p>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (!session.demo) {
+                        void updateOrder(awaitingPayment ? "sahkan-dropship" : "hantar", { orderId })
+                        return
+                      }
+                      markShipped(true, agent.id, orderId)
+                      refresh()
+                    }}
+                  >
+                    {awaitingPayment && !session.demo ? `Sahkan bayaran ${rm(total)}` : "Sudah dihantar"}
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
+        {notice ? <p className="shop-note" role="status">{notice}</p> : null}
       </section>
     </article>
   )
@@ -172,7 +213,9 @@ export function Stok() {
                   <p>
                     <strong>{order.customer}</strong>
                     <small>
-                      {product?.name} · Rumah menghantar · Bayar rumah {rm(order.housePrice)}
+                      {product?.name} · {order.status === "menunggu-bayaran"
+                        ? `Menunggu bayaran ${rm(order.housePrice)}`
+                        : order.status === "disahkan" ? "Bayaran disahkan" : "Sudah dihantar"}
                     </small>
                   </p>
                   <em>+{rm(order.margin)}</em>
@@ -255,8 +298,12 @@ export function Dompet() {
     .slice()
     .reverse()
   const shipments = db.dropships.filter((order) => order.agentId === agent.id)
-  const collected = shipments.reduce((sum, order) => sum + order.margin, 0)
-  const due = shipments.reduce((sum, order) => sum + order.housePrice, 0)
+  const collected = shipments
+    .filter((order) => order.status !== "menunggu-bayaran")
+    .reduce((sum, order) => sum + order.margin, 0)
+  const due = shipments
+    .filter((order) => order.status === "menunggu-bayaran")
+    .reduce((sum, order) => sum + order.housePrice, 0)
   const profit = agent.rank === "dropship" ? collected : profitOf(db, agent.id)
 
   return (
@@ -267,7 +314,7 @@ export function Dompet() {
           <p className="wallet-balance">{rm(profit)}</p>
           <p className="wallet-pending">
             {agent.rank === "dropship"
-              ? `Dikutip daripada pelanggan. Perlu dibayar kepada rumah ${rm(due)}.`
+              ? `Margin pesanan yang bayarannya disahkan. Bayaran menunggu kepada Rumah ${rm(due)}.`
               : "Hanya set yang keluar dari inventori anda. Belian syarikat tidak masuk ke sini."}
           </p>
         </article>

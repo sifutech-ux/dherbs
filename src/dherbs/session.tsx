@@ -29,7 +29,10 @@ type HouseValue = {
 const HouseContext = createContext<HouseValue | null>(null)
 
 export function HouseProvider({ children }: { children: ReactNode }) {
-  const [session, setLocal] = useState<Session | null>(() => readSession())
+  const [session, setLocal] = useState<Session | null>(() => {
+    const saved = readSession()
+    return saved?.demo || saved?.token ? saved : null
+  })
   const [tick, setTick] = useState(0)
   const [remote, setRemote] = useState<DB | null>(null)
   const [shelf, setShelf] = useState<Product[]>([])
@@ -76,10 +79,16 @@ export function HouseProvider({ children }: { children: ReactNode }) {
     catalogReady: session?.demo ? true : shelfReady,
     refresh: () => setTick((n) => n + 1),
     enter: (next) => {
+      setRemote(null)
+      setShelf([])
+      setShelfReady(false)
       setSession(next)
       setLocal(next)
     },
     leave: () => {
+      setRemote(null)
+      setShelf([])
+      setShelfReady(false)
       setSession(null)
       setLocal(null)
     },
