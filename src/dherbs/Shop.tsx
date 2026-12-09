@@ -47,7 +47,7 @@ export function Shop({ agentView }: { agentView: boolean }) {
           {(catalogReady ? products : []).map((product, index) => {
             const own = agent ? stockCount(db, agent.id, product.id) : 0
             const supplier =
-              agent?.rank === "ejen" && agent.supplierId
+              session?.demo && agent?.rank === "ejen" && agent.supplierId
                 ? db.agents.find((item) => item.id === agent.supplierId)
                 : undefined
             const supplierStock = supplier ? stockCount(db, supplier.id, product.id) : 0

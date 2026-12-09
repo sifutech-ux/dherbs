@@ -1,5 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react"
 
+import { useHouse } from "./session"
+
 export type CartLine = { productId: string; qty: number }
 
 type CartValue = {
@@ -13,6 +15,12 @@ type CartValue = {
 const CartContext = createContext<CartValue | null>(null)
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  const { session } = useHouse()
+  const owner = session ? `${session.demo ? "demo" : "live"}:${session.id}` : "guest"
+  return <SessionCart key={owner}>{children}</SessionCart>
+}
+
+function SessionCart({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>([])
 
   const value = useMemo<CartValue>(() => {

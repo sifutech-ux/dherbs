@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link } from "react-router-dom"
 import { useCart } from "./cart"
 import {
@@ -22,6 +22,8 @@ export function Troli() {
   const [customer, setCustomer] = useState("")
   const [phone, setPhone] = useState("")
   const [address, setAddress] = useState("")
+  const [busy, setBusy] = useState(false)
+  const requestId = useRef<string | null>(null)
   if (!session) return null
   if (!agent) {
     return (
@@ -56,6 +58,45 @@ export function Troli() {
         : quote.tier === "stockist"
           ? `Tambah ${rm(Math.max(0, RECEIPT_MASTER - masterTotal))} lagi, pada harga master, untuk resit master.`
           : "Resit ini sudah pada harga master."
+
+  async function submitOrder() {
+    if (!session || !agent || busy) return
+    const dropship = agent.rank === "dropship"
+    const delivery = { customer, phone, address }
+    requestId.current ??= crypto.randomUUID()
+    setBusy(true)
+    setNotice("")
+    try {
+      const result = session.demo
+        ? dropship
+          ? checkoutDropship(true, agent.id, cart.lines, delivery)
+          : checkoutCompany(true, agent.id, cart.lines)
+        : await rumahCall(
+            dropship ? "dropship" : "beli",
+            { lines: cart.lines, ...delivery, requestId: requestId.current },
+            session.token,
+          )
+      if (!result.ok) {
+        setNotice(result.error)
+        return
+      }
+      requestId.current = null
+      cart.clear()
+      setCustomer("")
+      setPhone("")
+      setAddress("")
+      const reference = "receiptId" in result && result.receiptId ? ` · Rujukan ${result.receiptId}` : ""
+      const total = rm(result.total ?? 0)
+      setNotice(
+        dropship
+          ? `Pesanan diterima · ${total}${reference}. Menunggu pengesahan bayaran oleh Rumah.`
+          : `Resit ${total}${reference}. Stok masuk selepas Rumah sahkan bayaran.`,
+      )
+      refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <article className="page wallet">
@@ -97,6 +138,7 @@ export function Troli() {
                     <span className="qty">
                       <button
                         type="button"
+                        disabled={busy}
                         onClick={() => cart.setQty(line.productId, line.qty - 1)}
                       >
                         −
@@ -104,6 +146,7 @@ export function Troli() {
                       <em>{rm(unit * line.qty)}</em>
                       <button
                         type="button"
+                        disabled={busy}
                         onClick={() => cart.setQty(line.productId, line.qty + 1)}
                       >
                         +
@@ -120,31 +163,20 @@ export function Troli() {
             className="drop-form cart-form"
             onSubmit={(event) => {
               event.preventDefault()
-              const result = checkoutDropship(session.demo, agent.id, cart.lines, {
-                customer,
-                phone,
-                address,
-              })
-              if (!result.ok) {
-                setNotice(result.error)
-                return
-              }
-              cart.clear()
-              setCustomer("")
-              setPhone("")
-              setAddress("")
-              setNotice(`Pesanan ${tierLabel(result.tier)} diterima. Rumah yang menghantar.`)
-              refresh()
+              void submitOrder()
             }}
           >
             <label className="field">
               <span>Nama pelanggan</span>
-              <input value={customer} onChange={(event) => setCustomer(event.target.value)} />
+              <input required maxLength={200} disabled={busy} value={customer} onChange={(event) => setCustomer(event.target.value)} />
             </label>
             <label className="field">
               <span>Telefon pelanggan</span>
               <input
                 inputMode="tel"
+                required
+                maxLength={25}
+                disabled={busy}
                 value={phone}
                 onChange={(event) => setPhone(event.target.value)}
               />
@@ -153,11 +185,14 @@ export function Troli() {
               <span>Alamat penghantaran</span>
               <textarea
                 rows={3}
+                required
+                maxLength={1000}
+                disabled={busy}
                 value={address}
                 onChange={(event) => setAddress(event.target.value)}
               />
             </label>
-            <button className="send" type="submit">
+            <button className="send" type="submit" disabled={busy}>
               Hantar kepada rumah · {rm(quote.total)}
             </button>
           </form>
@@ -166,25 +201,13 @@ export function Troli() {
           <button
             type="button"
             className="send"
-            onClick={async () => {
-              const result = session.demo
-                ? checkoutCompany(session.demo, agent.id, cart.lines)
-                : await rumahCall("beli", { lines: cart.lines }, session.token)
-              if (!result.ok) {
-                setNotice(result.error)
-                return
-              }
-              cart.clear()
-              setNotice(
-                `Resit ${tierLabel(result.tier as "master" | "stockist" | "agen" | "pelanggan")} ${rm(result.total ?? 0)}. Stok masuk selepas rumah sahkan bayaran.`,
-              )
-              refresh()
-            }}
+            disabled={busy}
+            onClick={() => void submitOrder()}
           >
             Beli dari syarikat · {rm(quote.total)}
           </button>
         ) : null}
-        {notice ? <p className="shop-note">{notice}</p> : null}
+        {notice ? <p className="shop-note" role="status">{notice}</p> : null}
       </section>
     </article>
   )

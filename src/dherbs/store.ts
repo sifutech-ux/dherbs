@@ -53,6 +53,7 @@ export type Sale = {
 
 export type DropshipOrder = {
   id: string
+  receiptId?: string
   agentId: string
   productId: string
   customer: string
@@ -61,7 +62,7 @@ export type DropshipOrder = {
   qty: number
   housePrice: number
   margin: number
-  status: "menunggu-bayaran" | "dihantar"
+  status: PayStatus
   at: string
 }
 

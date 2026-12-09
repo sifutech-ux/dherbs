@@ -13,6 +13,7 @@ type RemoteOk = {
   total?: number
   receiptId?: string
   rumah?: boolean
+  setupAvailable?: boolean
   error?: never
 }
 
@@ -23,18 +24,22 @@ export async function rumahCall(
   body: Record<string, unknown> = {},
   token?: string,
 ): Promise<RemoteOk | RemoteFail> {
-  const response = await fetch(`/api/index.php?action=${encodeURIComponent(action)}`, {
-    method: action === "status" || action === "state" || action === "katalog" ? "GET" : "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { "X-Dherbs-Token": token } : {}),
-    },
-    body:
-      action === "status" || action === "state" || action === "katalog"
-        ? undefined
-        : JSON.stringify({ ...body, token }),
-  })
-  const payload = (await response.json()) as RemoteOk | RemoteFail
-  if (!response.ok && payload && typeof payload === "object" && "error" in payload) return payload
-  return payload
+  const readOnly = ["status", "state", "katalog"].includes(action)
+  try {
+    const response = await fetch(`/api/index.php?action=${encodeURIComponent(action)}`, {
+      method: readOnly ? "GET" : "POST",
+      headers: {
+        ...(readOnly ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { "X-Dherbs-Token": token } : {}),
+      },
+      body: readOnly ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    })
+    const payload = (await response.json()) as RemoteOk | RemoteFail
+    if (payload?.ok === false && typeof payload.error === "string") return payload
+    if (response.ok && payload?.ok === true) return payload
+  } catch {
+    return { ok: false, error: "Sambungan ke kedai terganggu. Cuba semula." }
+  }
+  return { ok: false, error: "Kedai tidak dapat memproses permintaan. Cuba semula." }
 }
